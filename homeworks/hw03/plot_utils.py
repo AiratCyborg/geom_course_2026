@@ -1,136 +1,121 @@
 from pathlib import Path
-import pandas as pd
+
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 
 
-class Relative_Path:
-    ROOT = Path(__file__).resolve().parents[2]
-
-    def __init__(self, relative_path: str) -> None:
-        self.path = self.ROOT / relative_path.lstrip('/')
-
-    def __str__(self) -> str:
-        return str(self.path)
+def load_tables(pumping_path: Path, wells_path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    pumping_test = pd.read_csv(pumping_path, sep="\t")
+    wells = pd.read_csv(wells_path)
+    return pumping_test, wells
 
 
-class Plot:
-    def __init__(self, rows: int, cols: int, fig_size: tuple,
-                 output_dir: Path, file_names: list[str]):
-        self.fig, self.axes = plt.subplots(
-            nrows=rows, ncols=cols, figsize=fig_size,
-            constrained_layout=True, squeeze=False,
-        )
-        self.output_dir = output_dir
-        self.file_names = file_names
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-
-        self._read_data()
-        self._check_tables()
-        self._read_parameters()
-
-    def _read_data(self):
-        self.pumping_test = pd.read_csv(
-            str(Relative_Path('/data/raw/hw01/pumping_test.txt')), sep='\t'
-        )
-        self.wells = pd.read_csv(
-            str(Relative_Path('/data/processed/hw01/wells_clean.csv'))
-        )
-
-    def _check_tables(self):
-        assert self.pumping_test.shape == (13, 4)
-        assert self.wells.shape[0] == 7
-        assert not self.pumping_test.isna().any().any()
-        assert not self.wells.isna().any().any()
-
-    @staticmethod
-    def _to_numpy(table: pd.DataFrame, columns: list) -> list:
-        return [table[col].to_numpy() for col in columns]
-
-    def _read_parameters(self):
-        (self.time_h,
-         self.boundary_pressure_mpa,
-         self.well_pressure_mpa) = self._to_numpy(
-            self.pumping_test,
-            ['time_h', 'boundary_pressure_mpa', 'well_pressure_mpa']
-        )
-        (self.well_id,
-         self.radius_m,
-         self.observation_pressure_mpa) = self._to_numpy(
-            self.wells, ['well_id', 'radius_m', 'pressure_mpa']
-        )
-        order = np.argsort(self.radius_m)
-        self.well_id = self.well_id[order]
-        self.radius_m = self.radius_m[order]
-        self.observation_pressure_mpa = self.observation_pressure_mpa[order]
-
-        self.pressure_drop_mpa = self.boundary_pressure_mpa - self.well_pressure_mpa
-        self.observation_drop_mpa = 12.0 - self.observation_pressure_mpa
-
-    def _save_files(self):
-        for file_name in self.file_names:
-            self.fig.savefig(
-                self.output_dir / file_name,
-                bbox_inches="tight",
-            )
-
-    @staticmethod
-    def _mark(ax, letter: str):
-        ax.set_title(letter, loc='left', fontweight='bold')
+def validate_tables(pumping_test: pd.DataFrame, wells: pd.DataFrame) -> None:
+    assert pumping_test.shape == (13, 4), pumping_test.shape
+    assert wells.shape[0] == 7, wells.shape
+    assert not pumping_test.isna().any().any()
+    assert not wells.isna().any().any()
 
 
-class Plot_1(Plot):
-    def build(self):
-        ax_a, ax_b = self.axes[0, 0], self.axes[0, 1]
-        ax_c, ax_d = self.axes[1, 0], self.axes[1, 1]
-
-        ax_a.plot(self.time_h, self.boundary_pressure_mpa, label='Давление на границе')
-        ax_a.plot(self.time_h, self.well_pressure_mpa, label='Давление в скважине')
-        ax_a.set_xlabel('Время, ч')
-        ax_a.set_ylabel('Давление, МПа')
-        ax_a.legend()
-        self._mark(ax_a, 'A')
-
-        sc = ax_b.scatter(
-            self.radius_m, self.observation_pressure_mpa,
-            c=self.observation_pressure_mpa, cmap='viridis',
-        )
-        cbar = self.fig.colorbar(sc, ax=ax_b)
-        cbar.set_label('Давление, МПа')
-        ax_b.set_xlabel('Радиус, м')
-        ax_b.set_ylabel('Давление, МПа')
-        self._mark(ax_b, 'B')
-
-        ax_c.bar(self.well_id, self.observation_drop_mpa)
-        ax_c.set_xlabel('Скважина (well_id)')
-        ax_c.set_ylabel('Падение давления, МПа')
-        self._mark(ax_c, 'C')
-
-        ax_d.boxplot(
-            [self.boundary_pressure_mpa, self.well_pressure_mpa],
-            tick_labels=['Граница', 'Скважина'],
-        )
-        ax_d.set_xlabel('Набор')
-        ax_d.set_ylabel('Давление, МПа')
-        self._mark(ax_d, 'D')
-
-        self._save_files()
+def extract_arrays(pumping_test: pd.DataFrame) -> dict[str, np.ndarray]:
+    return {
+        "time_h": pumping_test["time_h"].to_numpy(),
+        "boundary_pressure_mpa": pumping_test["boundary_pressure_mpa"].to_numpy(),
+        "well_pressure_mpa": pumping_test["well_pressure_mpa"].to_numpy(),
+    }
 
 
-class Plot_2(Plot):
-    def build(self):
-        data = [self.boundary_pressure_mpa, self.well_pressure_mpa]
-        names = ['Граница', 'Скважина']
+def extract_well_arrays_sorted(wells: pd.DataFrame) -> dict[str, np.ndarray]:
+    well_id = wells["well_id"].to_numpy()
+    radius_m = wells["radius_m"].to_numpy()
+    pressure = wells["pressure_mpa"].to_numpy()
 
-        self.axes[0, 0].boxplot(data, tick_labels=names)
-        self.axes[0, 0].set_xlabel('Набор')
-        self.axes[0, 0].set_ylabel('Давление, МПа')
-        self.axes[0, 0].set_title('Boxplot', fontweight='bold')
+    order = np.argsort(radius_m)
+    return {
+        "well_id": well_id[order],
+        "radius_m": radius_m[order],
+        "observation_pressure_mpa": pressure[order],
+    }
 
-        self.axes[0, 1].violinplot(data, showmeans=True)
-        self.axes[0, 1].set_xticks([1, 2], names)
-        self.axes[0, 1].set_xlabel('Набор')
-        self.axes[0, 1].set_ylabel('Давление, МПа')
-        self.axes[0, 1].set_title('Violin plot', fontweight='bold')
 
-        self._save_files()
+def compute_drops(arrays: dict[str, np.ndarray],
+                  wells_arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    return {
+        "pressure_drop_mpa": arrays["boundary_pressure_mpa"] - arrays["well_pressure_mpa"],
+        "observation_drop_mpa": 12.0 - wells_arrays["observation_pressure_mpa"],
+    }
+
+
+def _mark(ax, letter: str, title: str) -> None:
+    ax.set_title(f"{letter}. {title}", loc="left", fontweight="bold")
+
+
+def plot_pressure_overview(arrays: dict[str, np.ndarray],
+                           wells_arrays: dict[str, np.ndarray],
+                           drops: dict[str, np.ndarray],
+                           output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
+    ax_a, ax_b = axes[0, 0], axes[0, 1]
+    ax_c, ax_d = axes[1, 0], axes[1, 1]
+
+    ax_a.plot(arrays["time_h"], arrays["boundary_pressure_mpa"],
+              label="Давление на границе")
+    ax_a.plot(arrays["time_h"], arrays["well_pressure_mpa"],
+              label="Давление в скважине")
+    ax_a.set_xlabel("Время, ч")
+    ax_a.set_ylabel("Давление, МПа")
+    ax_a.legend()
+    _mark(ax_a, "A", "Давление на границе и в скважине")
+
+    sc = ax_b.scatter(wells_arrays["radius_m"],
+                      wells_arrays["observation_pressure_mpa"],
+                      c=wells_arrays["observation_pressure_mpa"], cmap="viridis")
+    cbar = fig.colorbar(sc, ax=ax_b)
+    cbar.set_label("Давление, МПа")
+    ax_b.set_xlabel("Расстояние, м")
+    ax_b.set_ylabel("Давление, МПа")
+    _mark(ax_b, "B", "Давление в наблюдательных скважинах")
+
+    ax_c.bar(wells_arrays["well_id"], drops["observation_drop_mpa"])
+    ax_c.set_xlabel("Скважина (well_id)")
+    ax_c.set_ylabel("Падение давления, МПа")
+    _mark(ax_c, "C", "Падение давления по скважинам")
+
+    ax_d.boxplot([arrays["boundary_pressure_mpa"], arrays["well_pressure_mpa"]],
+                 tick_labels=["Граница", "Скважина"])
+    ax_d.set_xlabel("Набор данных")
+    ax_d.set_ylabel("Давление, МПа")
+    _mark(ax_d, "D", "Сравнение наборов давлений")
+
+    fig.savefig(output_dir / "pressure_overview.png", bbox_inches="tight")
+    fig.savefig(output_dir / "pressure_overview.svg", bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_distributions(arrays: dict[str, np.ndarray], output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    data = [arrays["boundary_pressure_mpa"], arrays["well_pressure_mpa"]]
+    names = ["Граница", "Скважина"]
+
+    fig, (ax_box, ax_violin) = plt.subplots(
+        1, 2, figsize=(12, 8), constrained_layout=True,
+    )
+
+    ax_box.boxplot(data, tick_labels=names)
+    ax_box.set_xlabel("Набор данных")
+    ax_box.set_ylabel("Давление, МПа")
+    _mark(ax_box, "A", "Диаграмма размаха (boxplot)")
+
+    ax_violin.violinplot(data, showmeans=True)
+    ax_violin.set_xticks([1, 2], names)
+    ax_violin.set_xlabel("Набор данных")
+    ax_violin.set_ylabel("Давление, МПа")
+    _mark(ax_violin, "B", "Скрипичная диаграмма (violin plot)")
+
+    fig.savefig(output_dir / "distributions.png", bbox_inches="tight")
+    fig.savefig(output_dir / "distributions.svg", bbox_inches="tight")
+    plt.close(fig)

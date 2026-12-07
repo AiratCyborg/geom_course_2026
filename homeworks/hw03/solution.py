@@ -1,62 +1,67 @@
 from pathlib import Path
+
 import numpy as np
 
-from plot_utils import Relative_Path, Plot_1, Plot_2
+from plot_utils import (
+    load_tables,
+    validate_tables,
+    extract_arrays,
+    extract_well_arrays_sorted,
+    compute_drops,
+    plot_pressure_overview,
+    plot_distributions,
+)
 
 
-def check_results(path: str) -> None:
-    for file_name in ["/pressure_by_radius.svg", "/pressure_over_time.svg"]:
-        p = Relative_Path(path + file_name).path
-        assert p.exists()
-        assert p.stat().st_size > 0
+ROOT = Path(__file__).resolve().parents[2]
 
 
-def save_npz(out_path: Path, plot: Plot_1) -> None:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        out_path,
-        time_h=plot.time_h,
-        boundary_pressure_mpa=plot.boundary_pressure_mpa,
-        well_pressure_mpa=plot.well_pressure_mpa,
-        pressure_drop_mpa=plot.pressure_drop_mpa,
-        well_id=plot.well_id,
-        radius_m=plot.radius_m,
-        observation_pressure_mpa=plot.observation_pressure_mpa,
-        observation_drop_mpa=plot.observation_drop_mpa,
-    )
-    with np.load(out_path) as d:
+def check_previous_figures() -> None:
+    for name in ("pressure_over_time.svg", "pressure_by_radius.svg"):
+        path = ROOT / "figures/hw02" / name
+        assert path.exists(), path
+        assert path.stat().st_size > 0, path
+
+
+def save_viz_data(path: Path,
+                  arrays: dict[str, np.ndarray],
+                  wells_arrays: dict[str, np.ndarray],
+                  drops: dict[str, np.ndarray]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, **arrays, **wells_arrays, **drops)
+
+    with np.load(path, allow_pickle = True) as d:
         assert set(d.files) == {
-            'time_h', 'boundary_pressure_mpa', 'well_pressure_mpa',
-            'pressure_drop_mpa', 'well_id', 'radius_m',
-            'observation_pressure_mpa', 'observation_drop_mpa',
+            "time_h", "boundary_pressure_mpa", "well_pressure_mpa",
+            "pressure_drop_mpa", "well_id", "radius_m",
+            "observation_pressure_mpa", "observation_drop_mpa",
         }
-        assert d['time_h'].shape == (13,)
-        assert d['well_id'].shape == (7,)
-        assert np.allclose(d['pressure_drop_mpa'],
-                           d['boundary_pressure_mpa'] - d['well_pressure_mpa'])
+        assert d["time_h"].shape == (13,)
+        assert d["well_id"].shape == (7,)
+        assert np.allclose(d["pressure_drop_mpa"],
+                           d["boundary_pressure_mpa"] - d["well_pressure_mpa"])
 
 
-def main():
-    check_results("figures/hw02")
+def main() -> None:
+    check_previous_figures()
 
-    fig_dir = Relative_Path('/figures/hw03').path
-    p1 = Plot_1(
-        2, 2, (12, 8), fig_dir,
-        ['pressure_overview.png', 'pressure_overview.svg'],
-    )
-    p1.build()
+    pumping_path = ROOT / "data/raw/hw01/pumping_test.txt"
+    wells_path = ROOT / "data/processed/hw01/wells_clean.csv"
 
-    p2 = Plot_2(
-        1, 2, (12, 8), fig_dir,
-        ['distributions.png', 'distributions.svg'],
-    )
-    p2.build()
+    pumping_test, wells = load_tables(pumping_path, wells_path)
+    validate_tables(pumping_test, wells)
 
-    save_npz(
-        Relative_Path('/homeworks/hw03/viz_data.npz').path,
-        p1,
-    )
+    arrays = extract_arrays(pumping_test)
+    wells_arrays = extract_well_arrays_sorted(wells)
+    drops = compute_drops(arrays, wells_arrays)
+
+    figures_dir = ROOT / "figures/hw03"
+    plot_pressure_overview(arrays, wells_arrays, drops, figures_dir)
+    plot_distributions(arrays, figures_dir)
+
+    save_viz_data(ROOT / "homeworks/hw03/viz_data.npz",
+                  arrays, wells_arrays, drops)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
