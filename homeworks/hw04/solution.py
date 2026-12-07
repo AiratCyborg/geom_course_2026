@@ -19,9 +19,6 @@ def save_field_npz(out_path: Path, field: dict) -> None:
 
     vmin, vmax, levels = compute_scales(field["pressure_field"])
 
-    # well_id в viz_data.npz хранится как объектный массив,
-    # поэтому для field_data.npz приводим его к строковому Unicode-массиву,
-    # чтобы файл читался с allow_pickle=False.
     well_id = np.asarray(field["well_id"])
     if well_id.dtype == object:
         well_id = well_id.astype(str)
