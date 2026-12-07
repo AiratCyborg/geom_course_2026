@@ -12,8 +12,8 @@ ROOT = HERE.parents[1]
 FIG_DIR = ROOT / "figures" / "hw07"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-EPOCH_A_INDEX = 4     # change here
-EPOCH_B_INDEX = 13    # change here
+EPOCH_A_INDEX = 4
+EPOCH_B_INDEX = 13
 
 T_MIN, T_MAX = 17.0, 170.0
 CMAP = "viridis"
@@ -88,21 +88,33 @@ def make_grid(d):
     return X, Z
 
 
-def scatter_control(ax3d, pts):
+def scatter_control(ax3d, pts, label_offset=3.0):
     for name, (j, i, x, z, t) in pts.items():
-        ax3d.scatter([x], [z], [t], color="red", s=40, depthshade=False)
-        ax3d.text(x, z, t, f" {name}", color="black", fontsize=8)
+        ax3d.scatter([x], [z], [t], color="red", s=45, depthshade=False)
+        ax3d.text(x, z, t + label_offset, f" {name}", color="black", fontsize=10,
+                  fontweight="bold")
 
 
-def style_3d(ax):
+def style_3d(ax, x_lim, y_lim):
     ax.set_xlabel("x, m")
     ax.set_ylabel("z, m")
     ax.set_zlabel("Temperature, °C")
     ax.set_zlim(T_MIN, T_MAX)
+    ax.set_xlim(*x_lim)
+    ax.set_ylim(*y_lim)
+    try:
+        ax.set_box_aspect((1.0, 1.0, 0.7))
+    except Exception:
+        pass
 
 
 def plot_comparison(d, X, Z, kA, kB):
-    fig = plt.figure(figsize=(18, 10), constrained_layout=True)
+    fig = plt.figure(figsize=(18, 10))
+    fig.subplots_adjust(left=0.04, right=0.90, top=0.95, bottom=0.05,
+                        wspace=0.06, hspace=0.18)
+
+    x_lim = (d["x_m"][0], d["x_m"][-1])
+    z_lim = (d["z_m"][0], d["z_m"][-1])
 
     for row, k in enumerate((kA, kB)):
         T = frame(k, d)
@@ -114,29 +126,38 @@ def plot_comparison(d, X, Z, kA, kB):
                                  cmap=CMAP, vmin=T_MIN, vmax=T_MAX)
         ax_map.invert_yaxis()
         ax_map.set_aspect("equal")
+        ax_map.set_xlim(*x_lim)
+        ax_map.set_ylim(z_lim[1], z_lim[0])
         ax_map.set_xlabel("x, m"); ax_map.set_ylabel("z, m")
         ax_map.set_title(f"Map, {age:.1f} Ma")
         for name, (j, i, x, z, t) in pts.items():
             ax_map.plot(x, z, "o", color="red", markersize=5)
-            ax_map.annotate(name, (x, z), color="black", fontsize=8)
+            ax_map.annotate(name, (x, z), color="black", fontsize=8,
+                            xytext=(4, 4), textcoords="offset points")
 
         ax_surf = fig.add_subplot(3, 3, row * 3 + 2, projection="3d")
         surf = ax_surf.plot_surface(X, Z, T, cmap=CMAP,
                                     vmin=T_MIN, vmax=T_MAX,
                                     rcount=len(d["z_m"]), ccount=len(d["x_m"]))
-        style_3d(ax_surf)
+        style_3d(ax_surf, x_lim, z_lim)
         ax_surf.set_title(f"Surface, {age:.1f} Ma")
         ax_surf.view_init(elev=25, azim=-60)
         scatter_control(ax_surf, pts)
 
+        pos = ax_surf.get_position()
+        cax = fig.add_axes([pos.x1 + 0.005, pos.y0, 0.008, pos.height])
+        fig.colorbar(surf, cax=cax, label="Temperature, °C")
+
         ax_wire = fig.add_subplot(3, 3, row * 3 + 3, projection="3d")
         ax_wire.plot_wireframe(X, Z, T, rstride=1, cstride=1,
                                color="C0", linewidth=0.3)
-        style_3d(ax_wire)
+        style_3d(ax_wire, x_lim, z_lim)
         ax_wire.set_title(f"Wireframe, {age:.1f} Ma")
         ax_wire.view_init(elev=25, azim=-60)
 
-    fig.colorbar(mesh, ax=fig.axes[:3], shrink=0.6, label="Temperature, °C")
+    cax_map = fig.add_axes([0.93, 0.1, 0.01, 0.8])
+    fig.colorbar(mesh, cax=cax_map, label="Temperature, °C (map)")
+
     fig.savefig(FIG_DIR / "comparison.png", dpi=150)
     fig.savefig(FIG_DIR / "comparison.svg")
     plt.close(fig)
@@ -146,7 +167,10 @@ def plot_camera(d, X, Z, k):
     T = frame(k, d)
     age = d["ages_ma"][k]
     pts = control_points(k, d)
-    fig = plt.figure(figsize=(14, 6), constrained_layout=True)
+    fig = plt.figure(figsize=(14, 6))
+    fig.subplots_adjust(left=0.04, right=0.98, top=0.92, bottom=0.06, wspace=0.08)
+    x_lim = (d["x_m"][0], d["x_m"][-1])
+    z_lim = (d["z_m"][0], d["z_m"][-1])
 
     for col, (elev, azim, label) in enumerate(
         [(25, -60, "view 1 (elev=25, azim=-60)"),
@@ -155,10 +179,10 @@ def plot_camera(d, X, Z, k):
         ax = fig.add_subplot(1, 2, col + 1, projection="3d")
         ax.plot_surface(X, Z, T, cmap=CMAP, vmin=T_MIN, vmax=T_MAX,
                         rcount=len(d["z_m"]), ccount=len(d["x_m"]))
-        style_3d(ax)
+        style_3d(ax, x_lim, z_lim)
         ax.set_title(f"{label}, {age:.1f} Ma")
         ax.view_init(elev=elev, azim=azim)
-        scatter_control(ax, pts)
+        scatter_control(ax, pts, label_offset=4.0)
 
     fig.savefig(FIG_DIR / "camera.png", dpi=150)
     plt.close(fig)
@@ -169,19 +193,8 @@ def plot_mask_error(d, X, Z, k):
     active = d["active"][k] == 1
     T_bad = np.where(active, d["temperature_C"][k], 0.0)
     age = d["ages_ma"][k]
-
-    fig = plt.figure(figsize=(14, 6), constrained_layout=True)
-    for col, (T, title) in enumerate(
-        [(T_ok, "Correct: NaN outside"),
-         (T_bad, "Ошибочный вариант: вне области T = 0")]
-    ):
-        ax = fig.add_subplot(1, 2, col + 1, projection="3d")
-        ax.plot_surface(X, Z, T, cmap=CMAP, vmin=0.0, vmax=170.0,
-                        rcount=len(d["z_m"]), ccount=len(d["x_m"]))
-        style_3d(ax)
-        ax.set_zlim(0.0, 170.0)
-        ax.set_title(f"{title}, {age:.1f} Ma")
-        ax.view_init(elev=25, azim=-60)
+    x_lim = (d["x_m"][0], d["x_m"][-1])
+    z_lim = (d["z_m"][0], d["z_m"][-1])
 
     outside = np.argwhere(~active)
     j, i = map(int, outside[0])
@@ -189,23 +202,57 @@ def plot_mask_error(d, X, Z, k):
           f"x={d['x_m'][i]:.1f} m  z={d['z_m'][j]:.1f} m  "
           f"T_orig=NaN  T_bad=0")
 
+    fig = plt.figure(figsize=(14, 6))
+    fig.subplots_adjust(left=0.04, right=0.98, top=0.92, bottom=0.06, wspace=0.08)
+    for col, (T, title) in enumerate(
+        [(T_ok, "Correct: NaN outside"),
+         (T_bad, "Ошибочный вариант: вне области T = 0")]
+    ):
+        ax = fig.add_subplot(1, 2, col + 1, projection="3d")
+        ax.plot_surface(X, Z, T, cmap=CMAP, vmin=0.0, vmax=170.0,
+                        rcount=len(d["z_m"]), ccount=len(d["x_m"]))
+        ax.set_xlabel("x, m"); ax.set_ylabel("z, m"); ax.set_zlabel("Temperature, °C")
+        ax.set_xlim(*x_lim); ax.set_ylim(*z_lim)
+        ax.set_zlim(0.0, 170.0)
+        ax.set_title(f"{title}, {age:.1f} Ma")
+        ax.view_init(elev=25, azim=-60)
+        ax.scatter([d["x_m"][i]], [d["z_m"][j]],
+                   [0.0 if T is T_bad else 5.0],
+                   color="magenta", s=60, depthshade=False,
+                   label=f"({i},{j})")
+        ax.text(d["x_m"][i], d["z_m"][j], 6.0, "cell",
+                color="magenta", fontsize=10, fontweight="bold")
+
     fig.savefig(FIG_DIR / "mask_error.png", dpi=150)
     plt.close(fig)
+
+
+def verify_gif_frames(d):
+    ages = d["ages_ma"]
+    indices = (0, len(ages) // 2, len(ages) - 1)
+    for k in indices:
+        T = frame(k, d)
+        inside = d["active"][k] == 1
+        assert np.all(np.isfinite(T[inside]))
+        assert np.all(np.isnan(T[~inside]))
+        print(f"[gif frame check] k={k} age={ages[k]:.1f} Ma  "
+              f"active={inside.sum()}  T_min={np.nanmin(T):.2f}  T_max={np.nanmax(T):.2f}")
 
 
 def plot_animation(d, X, Z):
     ages = d["ages_ma"]
     n = len(ages)
-    fig = plt.figure(figsize=(10, 7), constrained_layout=True)
+    fig = plt.figure(figsize=(10, 7))
     ax = fig.add_subplot(111, projection="3d")
+    x_lim = (d["x_m"][0], d["x_m"][-1])
+    z_lim = (d["z_m"][0], d["z_m"][-1])
 
     def update(k):
         ax.clear()
         T = frame(k, d)
         ax.plot_surface(X, Z, T, cmap=CMAP, vmin=T_MIN, vmax=T_MAX,
                         rcount=len(d["z_m"]), ccount=len(d["x_m"]))
-        style_3d(ax)
-        ax.set_zlim(T_MIN, T_MAX)
+        style_3d(ax, x_lim, z_lim)
         ax.view_init(elev=25, azim=-60)
         ax.set_title(f"Age: {ages[k]:.1f} Ma")
         return ax,
@@ -230,6 +277,7 @@ def main():
     plot_comparison(d, X, Z, kA, kB)
     plot_camera(d, X, Z, kA)
     plot_mask_error(d, X, Z, kA)
+    verify_gif_frames(d)
     plot_animation(d, X, Z)
 
 
