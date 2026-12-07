@@ -19,25 +19,39 @@ def save_field_npz(out_path: Path, field: dict) -> None:
 
     vmin, vmax, levels = compute_scales(field["pressure_field"])
 
+    # well_id в viz_data.npz хранится как объектный массив,
+    # поэтому для field_data.npz приводим его к строковому Unicode-массиву,
+    # чтобы файл читался с allow_pickle=False.
+    well_id = np.asarray(field["well_id"])
+    if well_id.dtype == object:
+        well_id = well_id.astype(str)
+
     np.savez(
         out_path,
         time_h=field["time_h"],
         radius_m=field["radius_m"],
-        well_id=field["well_id"],
+        well_id=well_id,
         pressure_field=field["pressure_field"],
         contour_levels=levels,
+        vmin=np.float64(vmin),
+        vmax=np.float64(vmax),
     )
 
     with np.load(out_path, allow_pickle=False) as data:
         assert set(data.files) == {
             "time_h", "radius_m", "well_id",
             "pressure_field", "contour_levels",
+            "vmin", "vmax",
         }
         assert data["pressure_field"].shape == (13, 7)
         assert data["contour_levels"].shape == (9,)
+        assert data["well_id"].shape == (7,)
+        assert data["well_id"].dtype != object
         assert np.all(np.diff(data["radius_m"]) > 0)
         assert np.allclose(data["contour_levels"][0], vmin)
         assert np.allclose(data["contour_levels"][-1], vmax)
+        assert np.allclose(float(data["vmin"]), vmin)
+        assert np.allclose(float(data["vmax"]), vmax)
 
 
 def main() -> None:
