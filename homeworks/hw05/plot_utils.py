@@ -6,15 +6,25 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from pathlib import Path
 
 
+def _load_npz_no_pickle(path: Path) -> dict:
+    with np.load(path, allow_pickle=False) as data:
+        return {key: data[key] for key in data.files}
+
+
 def load_field_data(path: Path) -> dict:
     required_keys = {
         "time_h", "radius_m", "well_id",
         "pressure_field", "contour_levels",
     }
-    with np.load(path, allow_pickle=True) as data:
-        missing = required_keys - set(data.files)
-        assert not missing, f"нет ключей: {missing}"
-        field = {key: data[key] for key in required_keys}
+
+    raw = _load_npz_no_pickle(path)
+
+    if raw["well_id"].dtype == object:
+        raw["well_id"] = raw["well_id"].astype(str)
+
+    missing = required_keys - set(raw.keys())
+    assert not missing, f"нет ключей: {missing}"
+    field = {key: raw[key] for key in required_keys}
 
     assert field["time_h"].shape == (13,)
     assert field["radius_m"].shape == (7,)
