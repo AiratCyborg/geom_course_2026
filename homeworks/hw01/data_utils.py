@@ -1,19 +1,21 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from pathlib import Path
 
+
 class Relative_Path:
-    '''
-    Creates a relative path object
-    '''
     ROOT = Path(__file__).resolve().parents[2]
 
-    def __init__(self, relative_path: str) -> None:    
-        self.path = self.ROOT / relative_path.lstrip('/')
+    def __init__(self, relative_path: str) -> None:
+        self.path = self.ROOT / relative_path.lstrip("/")
 
     def __str__(self) -> str:
         return str(self.path)
+
+    def __fspath__(self) -> str:
+        return str(self.path)
+
 
 class DatasetInfo:
     def __init__(self, name, table):
@@ -23,121 +25,88 @@ class DatasetInfo:
     def describe(self):
         return f"{self.name}: {self.rows} строк, {self.columns} столбцов"
 
-def check_x_y(df : pd.DataFrame) -> tuple[bool]:
-    theta_rad = df['azimuth_deg'] * np.pi / 180
-    x_check = df['radius_m'] * np.cos(theta_rad)
-    y_check = df['radius_m'] * np.sin(theta_rad)
 
-    return np.allclose(df['x_m'], x_check, atol = 0.02), \
-        np.allclose(df['y_m'], y_check, atol = 0.02)
+def read_wells(path) -> pd.DataFrame:
+    return pd.read_csv(path)
 
-def testing_sequence(df : pd.DataFrame) -> None:
-    decay = np.exp(-df['time_h'] / 36)
 
-    # check sequence get down
-    print(list(decay))
+def read_layers(path) -> pd.DataFrame:
+    return pd.read_excel(path)
 
-def print_chars(col : pd.Series) -> None:
-    INFO = f"{col.min()}\n{col.max()}\n{col.mean()}"
-    
-    print(INFO)
 
-def choose_elems(col : pd.Series) -> None:
-    np_col = col.to_numpy()
+def read_pumping_test(path) -> pd.DataFrame:
+    return pd.read_csv(path, sep="\t")
 
-    INFO = f"First: {np_col[0]}\n\
-        Last: {np_col[-1]}\n\
-        Even piece: {np_col[::2]}\n\
-        Less than average: {list(np_col[np_col < np_col.mean()])}\n"
 
-    print(INFO)
+def print_table_info(name: str, table: pd.DataFrame) -> None:
+    print(f"--- {name} ---")
+    print("shape:  ", table.shape)
+    print("columns:", list(table.columns))
+    print("dtypes:\n", table.dtypes)
+    print("head:\n", table.head())
+    print()
 
-def print_numpy_array_info(arr : np.array) -> None:
-    print(arr.ndim, arr.shape, arr.size, arr.dtype, sep = "\n")
 
-def transpose(arr1 : np.array, arr2 : np.array) -> None:
-    # transpose arr
-    arr_t = arr1.T; print(arr_t.shape)
+def check_shapes(wells_raw, layers, pumping_test, wells_clean) -> None:
+    assert wells_raw.shape == (8, 8), wells_raw.shape
+    assert layers.shape == (4, 8), layers.shape
+    assert pumping_test.shape == (13, 4), pumping_test.shape
+    assert len(wells_clean) == 7, len(wells_clean)
 
-    # reshaping
-    flat = arr2.reshape(-1)
-    restored = flat.reshape(arr2.shape)
 
-    assert np.allclose(restored, arr2)
-
-def print_table_info(name : str, table : pd.DataFrame) -> None:
-    print(f"A table {name} information: ")
-
-    INFO = f"Dimension: {table.shape}\
-        \nColumns: {table.columns}\
-        \nTypes: {table.dtypes}\
-        \nHead information: {table.head()}"
-
-    print(INFO)
-
-# wells.csv
-def read_wells(path : str) -> pd.DataFrame:
-    wells = pd.read_csv(path)
-
-    print_table_info("wells.csv", wells)
-    print(wells.isna().sum())
-
-    #cleaned wells.csv
-    wells_clean = wells.dropna(subset = ["pressure_mpa"]).copy()
+def check_wells_conditions(wells_clean, layers) -> None:
     assert (wells_clean["radius_m"] > 0).all()
-
-    # add a new columns
-    wells_clean["pressure_pa"] = wells_clean["pressure_mpa"] * 1e6
-    wells_clean["pressure_difference_mpa"] = 12 - wells_clean["pressure_mpa"]
-    wells_clean["relative_change_percent"] = wells_clean["pressure_difference_mpa"] / 12 * 100
-
-    print([['No', 'Yes'][i] for i in check_x_y(wells_clean)])
-
-    # I don't know for what but: 
-    log_radius = np.log(wells_clean["radius_m"])
-    wells_clean["log_radius"] = log_radius
-
-    return wells_clean
-
-# layers.xlsx
-def read_layers(path : str) -> pd.DataFrame:
-    layers = pd.read_excel(path)
-
-    # printing data info
-    print_table_info("layers.xlsx", layers)
-
-    # checking conditions
     assert (layers["thickness_m"] > 0).all()
     assert layers["porosity_fraction"].between(0, 1).all()
 
-    return layers
 
-# pumping_test.txt
-def read_pumping_test(path : str) -> pd.DataFrame:
-    pumping_test = pd.read_csv(path, sep = '\t')
+def check_x_y(wells_clean) -> None:
+    theta_rad = wells_clean["azimuth_deg"] * np.pi / 180
+    x_check = wells_clean["radius_m"] * np.cos(theta_rad)
+    y_check = wells_clean["radius_m"] * np.sin(theta_rad)
 
-    # printing data info
-    print_table_info("pumping_test.txt", pumping_test)
+    assert np.allclose(wells_clean["x_m"], x_check, atol=0.02), "x mismatch"
+    assert np.allclose(wells_clean["y_m"], y_check, atol=0.02), "y mismatch"
 
-    # creates exp sequence
-    testing_sequence(pumping_test)
 
-    # 2 dimensional numpy array
-    pressure_matrix = pumping_test[
-        ["boundary_pressure_mpa", "well_pressure_mpa"]
-    ].to_numpy()
+def check_decay(decay: np.ndarray) -> None:
+    assert np.isclose(decay[0], 1.0, atol=1e-6), decay[0]
+    assert np.all(np.diff(decay) < 0), "decay не убывает"
 
-    print_numpy_array_info(pressure_matrix)
 
-    # some experiments (idk for what)
-    experiment_1 = pressure_matrix
-    experiment_2 = pressure_matrix + 0.05
+def add_pressure_columns(wells_clean: pd.DataFrame) -> pd.DataFrame:
+    wells_clean = wells_clean.copy()
+    wells_clean["pressure_pa"] = wells_clean["pressure_mpa"] * 1_000_000
+    wells_clean["pressure_difference_mpa"] = 12 - wells_clean["pressure_mpa"]
+    wells_clean["relative_change_percent"] = (
+        wells_clean["pressure_difference_mpa"] / 12 * 100
+    )
+    wells_clean["log_radius"] = np.log(wells_clean["radius_m"])
+    return wells_clean
 
-    pressure_cube = np.stack([experiment_1, experiment_2], axis=0)
-    print(pressure_cube[0], pressure_cube[1], pressure_cube[0, 0], \
-          pressure_cube[:, :, 1], sep = '\n')
 
-    # transpose
-    transpose(pressure_matrix, pressure_cube)
+def compute_decay(pumping_test: pd.DataFrame) -> np.ndarray:
+    return np.exp(-pumping_test["time_h"].to_numpy() / 36)
 
-    return pumping_test
+
+def build_summary(wells_clean: pd.DataFrame, layers: pd.DataFrame) -> pd.DataFrame:
+    columns = {
+        "pressure_mpa": wells_clean["pressure_mpa"],
+        "radius_m": wells_clean["radius_m"],
+        "thickness_m": layers["thickness_m"],
+        "porosity_fraction": layers["porosity_fraction"],
+    }
+    summary = {"value": ["min", "max", "mean"]}
+    for name, series in columns.items():
+        summary[name] = [series.min(), series.max(), series.mean()]
+    return pd.DataFrame(summary)
+
+
+def choose_elems(col: pd.Series) -> None:
+    arr = col.to_numpy()
+    print("First:            ", arr[0])
+    print("Last:             ", arr[-1])
+    print("First three:      ", arr[:3])
+    print("Indices 2:5:      ", arr[2:5])
+    print("Every second:     ", arr[::2])
+    print("Below mean:       ", arr[arr < arr.mean()])
